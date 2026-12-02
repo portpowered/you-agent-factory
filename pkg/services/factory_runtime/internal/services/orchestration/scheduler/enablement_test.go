@@ -58,6 +58,39 @@ func TestEnablementEvaluator_LogsEnabledTransition(t *testing.T) {
 	}
 }
 
+// The system time expiry transition has no output arcs; the circuit breaker
+// consumes expired time tokens in place. Enablement must never dispatch it,
+// or the transitioner fails the engine tick with "no arcs for outcome".
+func TestEnablementEvaluator_SkipsConsumeOnlyExhaustionTransition(t *testing.T) {
+	logger := &capturingLogger{}
+	eval := NewEnablementEvaluator()
+
+	n := &state.Net{
+		Places: map[string]*petri.Place{
+			"time:pending": {ID: "time:pending"},
+		},
+		Transitions: map[string]*petri.Transition{
+			"time:expire": {
+				ID:   "time:expire",
+				Name: "time:expire",
+				Type: petri.TransitionExhaustion,
+				InputArcs: []petri.Arc{
+					{ID: "a1", Name: "pending", PlaceID: "time:pending", Direction: petri.ArcInput, Cardinality: petri.ArcCardinality{Mode: petri.CardinalityAll}},
+				},
+			},
+		},
+	}
+
+	marking := makeTestSnapshot(map[string]*factorytoken.Token{
+		"tok1": {ID: "tok1", PlaceID: "time:pending", Color: factorytoken.Color{WorkID: "time-1"}},
+	})
+
+	enabled := eval.FindEnabledTransitionsWithSnapshot(context.Background(), n, &interfaces.EngineStateSnapshot[petri.MarkingSnapshot, *state.Net]{Marking: marking, Topology: n}, logger, testNow, nil)
+	if len(enabled) != 0 {
+		t.Fatalf("expected the consume-only exhaustion transition to stay disabled, got %d enabled", len(enabled))
+	}
+}
+
 func TestEnablementEvaluator_LogsDisabledInsufficientTokens(t *testing.T) {
 	logger := &capturingLogger{}
 	eval := NewEnablementEvaluator()
