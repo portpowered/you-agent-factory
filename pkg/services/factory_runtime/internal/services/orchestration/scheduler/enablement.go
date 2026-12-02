@@ -98,6 +98,16 @@ func (e *EnablementEvaluator) checkTransitionEnabled(
 	runtimeConfig interfaces.RuntimeDefinitionLookup,
 ) (interfaces.EnabledTransition, bool) {
 	marking := &snapshot.Marking
+	if tr.Type == petri.TransitionExhaustion && len(tr.OutputArcs) == 0 {
+		// Output-less exhaustion transitions (the system time expiry) are
+		// consumed in place by the circuit breaker. Dispatching one yields a
+		// result with no arcs to route, which fails the whole engine tick.
+		logger.Debug("enablement: transition disabled",
+			"transitionID", tr.ID,
+			"transitionName", tr.Name,
+			"reason", "consume-only exhaustion transition is owned by the circuit breaker")
+		return interfaces.EnabledTransition{}, false
+	}
 	if len(tr.InputArcs) == 0 {
 		logger.Debug("enablement: transition disabled",
 			"transitionID", tr.ID,
